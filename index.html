@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CollabEdit — Real-Time Collaborative Editor</title>
+  <meta name="description" content="Real-time collaborative document editing with CRDT conflict resolution and WebSocket sync." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="tb-left">
+      <div class="app-logo"><span class="logo-c">C</span>ollabEdit</div>
+      <div class="doc-info">
+        <input class="doc-title" id="doc-title" value="Untitled Document" />
+        <div class="doc-meta">
+          <span id="save-status" class="save-status">All changes saved</span>
+          <span class="meta-sep">·</span>
+          <span id="word-count">0 words</span>
+        </div>
+      </div>
+    </div>
+    <div class="tb-center">
+      <button class="tb-btn" id="btn-bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+      <button class="tb-btn" id="btn-italic" title="Italic (Ctrl+I)"><em>I</em></button>
+      <button class="tb-btn" id="btn-underline" title="Underline (Ctrl+U)"><u>U</u></button>
+      <div class="tb-divider"></div>
+      <button class="tb-btn" id="btn-h1" title="Heading 1">H1</button>
+      <button class="tb-btn" id="btn-h2" title="Heading 2">H2</button>
+      <button class="tb-btn" id="btn-h3" title="Heading 3">H3</button>
+      <div class="tb-divider"></div>
+      <button class="tb-btn" id="btn-ul" title="Bullet List">≡</button>
+      <button class="tb-btn" id="btn-ol" title="Numbered List">1.</button>
+      <button class="tb-btn" id="btn-code" title="Code Block">&lt;/&gt;</button>
+      <div class="tb-divider"></div>
+      <select class="font-size-select" id="font-size">
+        <option value="14">14px</option>
+        <option value="16" selected>16px</option>
+        <option value="18">18px</option>
+        <option value="20">20px</option>
+        <option value="24">24px</option>
+      </select>
+    </div>
+    <div class="tb-right">
+      <div class="collab-avatars" id="collab-avatars"></div>
+      <button class="btn-share" id="btn-share">Share</button>
+      <button class="btn-chat" id="btn-chat-toggle">💬 Chat <span class="chat-badge" id="chat-badge" style="display:none">0</span></button>
+    </div>
+  </header>
+
+  <div class="app-body">
+    <!-- Sidebar: Doc Structure -->
+    <aside class="sidebar">
+      <div class="sidebar-title">DOCUMENT</div>
+      <div class="outline" id="doc-outline">
+        <div class="outline-empty">No headings yet</div>
+      </div>
+      <div class="sidebar-divider"></div>
+      <div class="sidebar-title">ACTIVITY</div>
+      <div class="activity-feed" id="activity-feed"></div>
+      <div class="sidebar-divider"></div>
+      <div class="sidebar-title">VERSION HISTORY</div>
+      <div class="version-list" id="version-list"></div>
+    </aside>
+
+    <!-- Editor Area -->
+    <main class="editor-area">
+      <div class="page-container">
+        <div class="page">
+          <!-- Remote cursors overlay -->
+          <div class="cursor-overlay" id="cursor-overlay"></div>
+          <!-- Actual editor -->
+          <div class="editor"
+               id="editor"
+               contenteditable="true"
+               spellcheck="true"
+               data-placeholder="Start writing or paste text here..."></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Panel: Collab + CRDT -->
+    <aside class="right-panel" id="right-panel">
+      <!-- Collaborators -->
+      <div class="panel-section">
+        <div class="panel-title">COLLABORATORS</div>
+        <div class="user-list" id="user-list"></div>
+      </div>
+
+      <!-- WebSocket Status -->
+      <div class="panel-section">
+        <div class="panel-title">CONNECTION</div>
+        <div class="ws-status" id="ws-status">
+          <div class="ws-dot connected" id="ws-dot"></div>
+          <div>
+            <div class="ws-label" id="ws-label">Connected</div>
+            <div class="ws-sub" id="ws-sub">ws://localhost:8000/ws</div>
+          </div>
+        </div>
+        <div class="latency-row">
+          <span>Latency</span>
+          <span class="ws-val" id="ws-latency">12ms</span>
+        </div>
+        <div class="latency-row">
+          <span>Operations/s</span>
+          <span class="ws-val" id="ws-ops">0</span>
+        </div>
+        <div class="latency-row">
+          <span>Synced</span>
+          <span class="ws-val" id="ws-synced">100%</span>
+        </div>
+      </div>
+
+      <!-- CRDT Visualizer -->
+      <div class="panel-section">
+        <div class="panel-title">CRDT LOG</div>
+        <div class="crdt-log" id="crdt-log"></div>
+      </div>
+
+      <!-- Chat Panel -->
+      <div class="chat-panel" id="chat-panel">
+        <div class="panel-title">CHAT</div>
+        <div class="chat-messages" id="chat-messages"></div>
+        <div class="chat-input-row">
+          <input type="text" class="chat-input" id="chat-input" placeholder="Message..." />
+          <button class="chat-send" id="chat-send">➤</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Share Modal -->
+  <div class="modal-overlay" id="share-modal" style="display:none">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Share Document</h3>
+        <button class="modal-close" id="modal-close">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="share-link-row">
+          <input class="share-link-input" id="share-link" value="https://collabedit.app/doc/xK9mP2" readonly />
+          <button class="btn-copy" id="btn-copy">Copy</button>
+        </div>
+        <div class="permission-section">
+          <div class="perm-title">Link permissions</div>
+          <div class="perm-options">
+            <label class="perm-opt"><input type="radio" name="perm" value="view" /> View only</label>
+            <label class="perm-opt"><input type="radio" name="perm" value="comment" /> Can comment</label>
+            <label class="perm-opt"><input type="radio" name="perm" value="edit" checked /> Can edit</label>
+          </div>
+        </div>
+        <div class="invite-section">
+          <input class="invite-input" placeholder="Invite by email..." />
+          <button class="btn-invite">Invite</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
